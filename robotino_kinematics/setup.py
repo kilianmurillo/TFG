@@ -21,7 +21,8 @@ setup(
     entry_points={
         'console_scripts': [
             'local_to_wheel_velocities_node = robotino_kinematics.local_to_wheel_velocities_node:main',
-            'odometry.py = robotino_kinematics.odometry:main'
+            'odometry.py = robotino_kinematics.odometry:main',
+            'velocity_plotter = robotino_kinematics.velocity_plotter:main',
         ],
     },
 )

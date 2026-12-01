@@ -77,7 +77,6 @@ class OdometryNode(Node):
             return self.x, self.y, self.theta
 
         # Inversa exacta de la matriz de cinemática inversa:
-        # Solo vx lleva el signo invertido; vy y wz van en positivo
         vx = self.r * ((-math.sqrt(3) / 3.0) * w2 + (math.sqrt(3) / 3.0) * w3)
         vy = self.r * ((2.0 / 3.0) * w1 - (1.0 / 3.0) * w2 - (1.0 / 3.0) * w3)
         wz = -(self.r / (3.0 * self.L)) * (w1 + w2 + w3)

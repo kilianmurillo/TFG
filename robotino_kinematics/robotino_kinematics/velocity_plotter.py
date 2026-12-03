@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 
+import math
+import threading
+import time
+
+import matplotlib.pyplot as plt
 import rclpy
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import JointState
-from nav_msgs.msg import Odometry
-from geometry_msgs.msg import Twist
-from std_msgs.msg import Float64MultiArray
-import matplotlib.pyplot as plt
-import threading
-import time
 
 
 class VelocityPlotterNode(Node):
     def __init__(self):
         super().__init__('velocity_plotter_node')
+
+        # Parámetros geométricos del robot (mismos que en odometry.py)
+        self.r = 0.060   # Radio de la rueda (m)
+        self.L = 0.1755  # Distancia del centro del robot a cada rueda (m)
 
         self.joint_names = ['rueda_joint', 'izquierda_joint', 'derecha_joint']
         self.window_sec = 15.0  # Ventana deslizante en segundos de simulación
@@ -24,14 +29,13 @@ class VelocityPlotterNode(Node):
 
         # --- Datos Gráfico 1: Velocidades de ruedas (rad/s) ---
         self.wheel_time = []
-        self.wheel_cmd_data = [[], [], []]
-        self.wheel_real_data = [[], [], []]
-        self.current_wheel_cmd = [0.0, 0.0, 0.0]
+        self.wheel_cmd_data = [[], [], []]   # Consigna teórica sin saturar
+        self.wheel_real_data = [[], [], []]  # Velocidad real (/joint_states)
 
         # --- Datos Gráfico 2: Velocidades locales del robot (vx, vy, wz) ---
         self.local_time = []
-        self.local_ref_data = [[], [], []]   # /cmd_vel (teleop)
-        self.local_odom_data = [[], [], []]  # /odom (wheel_to_local_velocities)
+        self.local_ref_data = [[], [], []]   # Referencia (/cmd_vel)
+        self.local_odom_data = [[], [], []]  # Calculada (/odom)
         self.current_cmd_vel = [0.0, 0.0, 0.0]
 
         # Watchdog sincronizado con local_to_wheel_velocities_node (0.5 s)
@@ -41,9 +45,6 @@ class VelocityPlotterNode(Node):
         # Suscriptores con depth=1 para evitar retrasos acumulados en cola
         self.joint_sub = self.create_subscription(
             JointState, '/joint_states', self.joint_state_callback, 1
-        )
-        self.wheel_cmd_sub = self.create_subscription(
-            Float64MultiArray, '/wheel_velocity_controller/commands', self.wheel_cmd_callback, 1
         )
         self.cmd_vel_sub = self.create_subscription(
             Twist, '/cmd_vel', self.cmd_vel_callback, 1
@@ -60,10 +61,19 @@ class VelocityPlotterNode(Node):
             self.start_sim_time = msg_time
         return (msg_time.nanoseconds - self.start_sim_time.nanoseconds) / 1e9
 
-    def wheel_cmd_callback(self, msg):
-        if len(msg.data) >= 3:
-            with self.lock:
-                self.current_wheel_cmd = [msg.data[0], msg.data[1], msg.data[2]]
+    def _get_active_cmd_vel(self):
+        # Debe llamarse dentro de with self.lock:
+        elapsed = (self.get_clock().now() - self.last_cmd_vel_time).nanoseconds / 1e9
+        if elapsed > self.cmd_vel_timeout:
+            return [0.0, 0.0, 0.0]
+        return list(self.current_cmd_vel)
+
+    def _cmd_vel_to_theoretical_wheels(self, vx, vy, wz):
+        # Cinemática inversa SIN saturación (mismo criterio de signos que el controlador)
+        v1 = vy - self.L * wz
+        v2 = -(math.sqrt(3) / 2.0) * vx - 0.5 * vy - self.L * wz
+        v3 = (math.sqrt(3) / 2.0) * vx - 0.5 * vy - self.L * wz
+        return [v1 / self.r, v2 / self.r, v3 / self.r]
 
     def cmd_vel_callback(self, msg):
         with self.lock:
@@ -80,10 +90,12 @@ class VelocityPlotterNode(Node):
 
         with self.lock:
             current_t = self._get_sim_time(msg.header.stamp)
-            self.wheel_time.append(current_t)
+            ref = self._get_active_cmd_vel()
+            w_teorica = self._cmd_vel_to_theoretical_wheels(ref[0], ref[1], ref[2])
 
+            self.wheel_time.append(current_t)
             for i in range(3):
-                self.wheel_cmd_data[i].append(self.current_wheel_cmd[i])
+                self.wheel_cmd_data[i].append(w_teorica[i])
 
             self.wheel_real_data[0].append(w1)
             self.wheel_real_data[1].append(w2)
@@ -102,13 +114,7 @@ class VelocityPlotterNode(Node):
 
         with self.lock:
             current_t = self._get_sim_time(msg.header.stamp)
-
-            # Si no llegan mensajes de /cmd_vel en >0.5s, la consigna efectiva es 0
-            elapsed = (self.get_clock().now() - self.last_cmd_vel_time).nanoseconds / 1e9
-            if elapsed > self.cmd_vel_timeout:
-                ref = [0.0, 0.0, 0.0]
-            else:
-                ref = self.current_cmd_vel
+            ref = self._get_active_cmd_vel()
 
             self.local_time.append(current_t)
             for i in range(3):
@@ -138,14 +144,14 @@ def main(args=None):
 
     # --- Ventana 1: Velocidades de las 3 ruedas ---
     fig1, ax1 = plt.subplots(3, 1, figsize=(8, 8))
-    fig1.suptitle("Gráfico 1: Velocidad de Ruedas (Consigna vs Real)")
+    fig1.suptitle("Gráfico 1: Velocidad de Ruedas (Consigna Teórica vs Real)")
     fig1.tight_layout(pad=3.0)
 
     nombres_ruedas = ["Rueda 1 (Trasera)", "Rueda 2 (Front-Der)", "Rueda 3 (Front-Izq)"]
     lines_w_cmd, lines_w_real = [], []
 
     for i in range(3):
-        lc, = ax1[i].plot([], [], 'r--', label='Consigna (/commands)')
+        lc, = ax1[i].plot([], [], 'r--', label='Consigna teórica (/cmd_vel)')
         lr, = ax1[i].plot([], [], 'b-', label='Real (/joint_states)')
         lines_w_cmd.append(lc)
         lines_w_real.append(lr)

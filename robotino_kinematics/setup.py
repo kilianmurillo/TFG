@@ -23,6 +23,7 @@ setup(
             'local_to_wheel_velocities_node = robotino_kinematics.local_to_wheel_velocities_node:main',
             'odometry.py = robotino_kinematics.odometry:main',
             'velocity_plotter = robotino_kinematics.velocity_plotter:main',
+            'square_trajectory = robotino_kinematics.square_trajectory:main',
         ],
     },
 )

@@ -11,6 +11,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.time import Time
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool
 
 
 class VelocityPlotterNode(Node):
@@ -22,7 +23,11 @@ class VelocityPlotterNode(Node):
         self.L = 0.1755  # Distancia del centro del robot a cada rueda (m)
 
         self.joint_names = ['rueda_joint', 'izquierda_joint', 'derecha_joint']
-        self.window_sec = 15.0  # Ventana deslizante en segundos de simulación
+        self.window_sec = 15.0  # Ventana deslizante para Gráficos 1 y 2
+
+        # Parámetro configurable por si remapeas Gazebo a /odom_gz o /ground_truth
+        self.declare_parameter('ground_truth_topic', '/ground_truth')
+        gt_topic = self.get_parameter('ground_truth_topic').get_parameter_value().string_value
 
         self.lock = threading.Lock()
         self.start_sim_time = None
@@ -38,11 +43,27 @@ class VelocityPlotterNode(Node):
         self.local_odom_data = [[], [], []]  # Calculada (/odom)
         self.current_cmd_vel = [0.0, 0.0, 0.0]
 
+        # --- Datos Gráfico 3: Coordenadas globales (X, Y, theta en grados) ---
+        # Solo graba mientras /trajectory_active == True (sin ventana deslizante)
+        self.recording_pose = False
+        self.pose_start_sim_time = None
+        self.pose_dirty = False
+
+        self.odom_pose_time = []
+        self.odom_pose_data = [[], [], []]   # [x (m), y (m), theta (°)] desde /odom
+        self._last_odom_yaw_raw = None
+        self._odom_yaw_unwrapped = 0.0
+
+        self.gt_pose_time = []
+        self.gt_pose_data = [[], [], []]     # [x (m), y (m), theta (°)] desde Gazebo (ground_truth)
+        self._last_gt_yaw_raw = None
+        self._gt_yaw_unwrapped = 0.0
+
         # Watchdog sincronizado con local_to_wheel_velocities_node (0.5 s)
         self.last_cmd_vel_time = self.get_clock().now()
         self.cmd_vel_timeout = 0.5
 
-        # Suscriptores con depth=1 para evitar retrasos acumulados en cola
+        # Suscriptores
         self.joint_sub = self.create_subscription(
             JointState, '/joint_states', self.joint_state_callback, 1
         )
@@ -52,14 +73,45 @@ class VelocityPlotterNode(Node):
         self.odom_sub = self.create_subscription(
             Odometry, '/odom', self.odom_callback, 1
         )
+        self.gt_sub = self.create_subscription(
+            Odometry, gt_topic, self.ground_truth_callback, 1
+        )
+        self.traj_active_sub = self.create_subscription(
+            Bool, '/trajectory_active', self.trajectory_active_callback, 10
+        )
 
-        self.get_logger().info("Nodo de visualización de velocidades inicializado.")
+        self.get_logger().info(
+            f"Nodo de visualización inicializado (ground truth en '{gt_topic}'). "
+            "Gráfico 3 esperando señal en /trajectory_active..."
+        )
+
+    @staticmethod
+    def _yaw_from_quaternion(q):
+        siny_cosp = 2.0 * (q.w * q.z + q.x * q.y)
+        cosy_cosp = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+        return math.atan2(siny_cosp, cosy_cosp)
+
+    @staticmethod
+    def _unwrap_angle(raw_angle, last_raw, unwrapped):
+        if last_raw is None:
+            return raw_angle, raw_angle
+        delta = math.atan2(
+            math.sin(raw_angle - last_raw),
+            math.cos(raw_angle - last_raw)
+        )
+        return raw_angle, unwrapped + delta
 
     def _get_sim_time(self, stamp):
         msg_time = Time.from_msg(stamp)
         if self.start_sim_time is None:
             self.start_sim_time = msg_time
         return (msg_time.nanoseconds - self.start_sim_time.nanoseconds) / 1e9
+
+    def _get_pose_sim_time(self, stamp):
+        msg_time = Time.from_msg(stamp)
+        if self.pose_start_sim_time is None:
+            self.pose_start_sim_time = msg_time
+        return (msg_time.nanoseconds - self.pose_start_sim_time.nanoseconds) / 1e9
 
     def _get_active_cmd_vel(self):
         # Debe llamarse dentro de with self.lock:
@@ -74,6 +126,26 @@ class VelocityPlotterNode(Node):
         v2 = -(math.sqrt(3) / 2.0) * vx - 0.5 * vy - self.L * wz
         v3 = (math.sqrt(3) / 2.0) * vx - 0.5 * vy - self.L * wz
         return [v1 / self.r, v2 / self.r, v3 / self.r]
+
+    def trajectory_active_callback(self, msg):
+        with self.lock:
+            if msg.data and not self.recording_pose:
+                # Reinicia el Gráfico 3 al comenzar una nueva trayectoria
+                self.odom_pose_time.clear()
+                self.gt_pose_time.clear()
+                for i in range(3):
+                    self.odom_pose_data[i].clear()
+                    self.gt_pose_data[i].clear()
+                self.pose_start_sim_time = None
+                self.recording_pose = True
+                self.pose_dirty = True
+                self.get_logger().info("Gráfico 3: iniciando grabación de trayectoria.")
+            elif not msg.data and self.recording_pose:
+                self.recording_pose = False
+                self.pose_dirty = True
+                self.get_logger().info(
+                    "Gráfico 3: grabación detenida (trayectoria completa congelada)."
+                )
 
     def cmd_vel_callback(self, msg):
         with self.lock:
@@ -112,10 +184,15 @@ class VelocityPlotterNode(Node):
         vy_odom = msg.twist.twist.linear.y
         wz_odom = msg.twist.twist.angular.z
 
+        x_odom = msg.pose.pose.position.x
+        y_odom = msg.pose.pose.position.y
+        raw_yaw_odom = self._yaw_from_quaternion(msg.pose.pose.orientation)
+
         with self.lock:
             current_t = self._get_sim_time(msg.header.stamp)
             ref = self._get_active_cmd_vel()
 
+            # --- Gráfico 2: Velocidades locales ---
             self.local_time.append(current_t)
             for i in range(3):
                 self.local_ref_data[i].append(ref[i])
@@ -130,6 +207,39 @@ class VelocityPlotterNode(Node):
                     self.local_ref_data[i].pop(0)
                     self.local_odom_data[i].pop(0)
 
+            # --- Gráfico 3: Pose estimada (/odom) ---
+            # Mantiene el unwrap en radianes para no perder continuidad y guarda en grados
+            self._last_odom_yaw_raw, self._odom_yaw_unwrapped = self._unwrap_angle(
+                raw_yaw_odom, self._last_odom_yaw_raw, self._odom_yaw_unwrapped
+            )
+
+            if self.recording_pose:
+                pose_t = self._get_pose_sim_time(msg.header.stamp)
+                self.odom_pose_time.append(pose_t)
+                self.odom_pose_data[0].append(x_odom)
+                self.odom_pose_data[1].append(y_odom)
+                self.odom_pose_data[2].append(math.degrees(self._odom_yaw_unwrapped))
+                self.pose_dirty = True
+
+    def ground_truth_callback(self, msg):
+        x_gt = msg.pose.pose.position.x
+        y_gt = msg.pose.pose.position.y
+        raw_yaw_gt = self._yaw_from_quaternion(msg.pose.pose.orientation)
+
+        with self.lock:
+            # Mantiene el unwrap en radianes para no perder continuidad y guarda en grados
+            self._last_gt_yaw_raw, self._gt_yaw_unwrapped = self._unwrap_angle(
+                raw_yaw_gt, self._last_gt_yaw_raw, self._gt_yaw_unwrapped
+            )
+
+            if self.recording_pose:
+                pose_t = self._get_pose_sim_time(msg.header.stamp)
+                self.gt_pose_time.append(pose_t)
+                self.gt_pose_data[0].append(x_gt)
+                self.gt_pose_data[1].append(y_gt)
+                self.gt_pose_data[2].append(math.degrees(self._gt_yaw_unwrapped))
+                self.pose_dirty = True
+
 
 def main(args=None):
     rclpy.init(args=args)
@@ -139,7 +249,7 @@ def main(args=None):
     ros_thread = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     ros_thread.start()
 
-    # Hilo principal para Matplotlib (2 ventanas independientes)
+    # Hilo principal para Matplotlib (3 ventanas independientes)
     plt.ion()
 
     # --- Ventana 1: Velocidades de las 3 ruedas ---
@@ -181,11 +291,32 @@ def main(args=None):
         ax2[i].grid(True)
     ax2[2].set_xlabel("Tiempo Simulación (s)")
 
+    # --- Ventana 3: Coordenadas globales (X, Y, theta) ---
+    fig3, ax3 = plt.subplots(3, 1, figsize=(8, 8))
+    fig3.suptitle("Gráfico 3: Pose Global Completa (Ground Truth Gazebo vs Odometría)")
+    fig3.tight_layout(pad=3.0)
+
+    nombres_pose = ["Coordenada X", "Coordenada Y", "Orientación θ (Yaw)"]
+    unidades_pose = ["m", "m", "grados (°)"]
+    lines_p_gt, lines_p_odom = [], []
+
+    for i in range(3):
+        lgt, = ax3[i].plot([], [], 'r--', label='Ground Truth (Gazebo)')
+        lodom, = ax3[i].plot([], [], 'b-', label='Odometría (/odom)')
+        lines_p_gt.append(lgt)
+        lines_p_odom.append(lodom)
+        ax3[i].set_title(nombres_pose[i])
+        ax3[i].set_ylabel(unidades_pose[i])
+        ax3[i].legend(loc="upper right")
+        ax3[i].grid(True)
+    ax3[2].set_xlabel("Tiempo Trayectoria (s)")
+
     try:
         while rclpy.ok():
             fig1_open = plt.fignum_exists(fig1.number)
             fig2_open = plt.fignum_exists(fig2.number)
-            if not fig1_open and not fig2_open:
+            fig3_open = plt.fignum_exists(fig3.number)
+            if not fig1_open and not fig2_open and not fig3_open:
                 break
 
             with node.lock:
@@ -196,6 +327,14 @@ def main(args=None):
                 t_l = list(node.local_time)
                 ref_l = [list(node.local_ref_data[i]) for i in range(3)]
                 odom_l = [list(node.local_odom_data[i]) for i in range(3)]
+
+                pose_needs_update = node.pose_dirty
+                if pose_needs_update:
+                    t_p_odom = list(node.odom_pose_time)
+                    p_odom = [list(node.odom_pose_data[i]) for i in range(3)]
+                    t_p_gt = list(node.gt_pose_time)
+                    p_gt = [list(node.gt_pose_data[i]) for i in range(3)]
+                    node.pose_dirty = False
 
             if fig1_open and t_w:
                 for i in range(3):
@@ -214,6 +353,17 @@ def main(args=None):
                     ax2[i].autoscale_view()
                 fig2.canvas.draw()
                 fig2.canvas.flush_events()
+
+            if fig3_open:
+                if pose_needs_update:
+                    for i in range(3):
+                        lines_p_gt[i].set_data(t_p_gt, p_gt[i])
+                        lines_p_odom[i].set_data(t_p_odom, p_odom[i])
+                        ax3[i].relim()
+                        ax3[i].autoscale_view()
+                    fig3.canvas.draw()
+                # Mantiene la ventana interactiva (zoom/guardar) aunque esté congelada
+                fig3.canvas.flush_events()
 
             time.sleep(0.05)
     except KeyboardInterrupt:

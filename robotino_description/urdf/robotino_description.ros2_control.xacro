@@ -35,22 +35,37 @@
         </plugin>
     </gazebo>
 
-<!-- Propiedades de fricción para las ruedas omnidireccionales en Gazebo -->
+    <!-- Propiedades de fricción para las ruedas omnidireccionales en Gazebo -->
+    <!-- fdir1 = eje Z local (eje de la rueda, NO rota al girar) -> mu1 baja (rodillos pasivos) -->
+    <!-- Dirección perpendicular (tracción de la banda de rodadura) -> mu2 alta -->
     <gazebo reference="rueda_link">
-      <mu1>0.6</mu1> <!-- Fricción normal para traccionar al avanzar -->
-      <mu2>0.03</mu2> <!-- Fricción casi nula lateral (simula los rodillos pasivos) -->
-      <fdir1>1 0 0</fdir1> <!-- Indica que el eje X local es la dirección de tracción (mu1) -->
+      <mu1>0.03</mu1>
+      <mu2>0.6</mu2>
+      <fdir1>0 0 1</fdir1>
     </gazebo>
-    
+
     <gazebo reference="izquierda_link">
-      <mu1>0.6</mu1>
-      <mu2>0.03</mu2>
-      <fdir1>1 0 0</fdir1>
+      <mu1>0.03</mu1>
+      <mu2>0.6</mu2>
+      <fdir1>0 0 1</fdir1>
     </gazebo>
-    
+
     <gazebo reference="derecha_link">
-      <mu1>0.6</mu1>
-      <mu2>0.03</mu2>
-      <fdir1>1 0 0</fdir1>
+      <mu1>0.03</mu1>
+      <mu2>0.6</mu2>
+      <fdir1>0 0 1</fdir1>
     </gazebo>
+
+    <!-- Plugin de Gazebo Harmonic para publicar la pose real (ground truth) -->
+    <gazebo>
+        <plugin filename="gz-sim-odometry-publisher-system"
+                name="gz::sim::systems::OdometryPublisher">
+            <odom_frame>odom</odom_frame>
+            <robot_base_frame>base_footprint</robot_base_frame>
+            <odom_publish_frequency>50</odom_publish_frequency>
+            <odom_topic>/model/my_robot/odometry</odom_topic>
+            <dimensions>2</dimensions>
+        </plugin>
+    </gazebo>
+
 </robot>

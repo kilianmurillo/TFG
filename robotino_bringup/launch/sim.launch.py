@@ -68,12 +68,16 @@ def generate_launch_description():
         output='screen'
     )
 
-    # 5. Puente de reloj simulado Gazebo -> ROS 2
+    # 5. Puente Gazebo -> ROS 2 (reloj simulado y ground truth de odometría)
     bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
         arguments=[
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
+            '/model/my_robot/odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry',
+        ],
+        remappings=[
+            ('/model/my_robot/odometry', '/ground_truth'),
         ],
         output='screen'
     )

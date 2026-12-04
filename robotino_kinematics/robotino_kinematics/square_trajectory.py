@@ -22,9 +22,6 @@ class SquareTrajectoryNode(Node):
         self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
         self.active_pub = self.create_publisher(Bool, '/trajectory_active', 10)
 
-        # Duración del tramo de regreso (1.0 m con rampa 3.0 -> 0.5 m/s saturada en 0.816 m/s)
-        self.t_return = 1.26
-
         self.wait_start_time = None
         self.match_time = None
         self.move_start_time = None
@@ -73,31 +70,30 @@ class SquareTrajectoryNode(Node):
         t = now - self.move_start_time
 
         if t < 1.0:
-            # Tramo 1: Recto adelante 1 s a 0.5 m/s
+            # Tramo 1: Recto adelante 1 s a 0.5 m/s (0.5 m)
             msg.linear.x = 0.5
 
         elif t < 3.0:
-            # Tramo 2: Derecha 2 s a 0.5 m/s
+            # Tramo 2: Derecha 2 s a 0.5 m/s (1.0 m)
             msg.linear.y = -0.5
 
         elif t < 4.0:
-            # Tramo 3: Marcha atrás 1 s a 0.5 m/s
+            # Tramo 3: Marcha atrás 1 s a 0.5 m/s (0.5 m)
             msg.linear.x = -0.5
 
         elif t < 5.0:
             # Tramo 4: Giro +90° (pi/2 rad) en 1 s
             msg.angular.z = math.pi / 2.0
 
-        elif t < 5.0 + self.t_return:
-            # Tramo 5: Recto al origen bajando linealmente de 3.0 m/s a 0.5 m/s
-            progress = (t - 5.0) / self.t_return
-            msg.linear.x = 3.0 - (3.0 - 0.5) * progress
+        elif t < 7.0:
+            # Tramo 5: Recto al origen 2 s a 0.5 m/s (1.0 m)
+            msg.linear.x = 0.5
 
-        elif t < 6.0 + self.t_return:
+        elif t < 8.0:
             # Tramo 6: Giro -90° en 1 s para volver a la orientación inicial
             msg.angular.z = -math.pi / 2.0
 
-        elif t < 6.5 + self.t_return:
+        elif t < 8.5:
             # 0.5 s detenido para registrar la parada final en el Gráfico 3
             pass
 

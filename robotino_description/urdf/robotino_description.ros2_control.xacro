@@ -39,19 +39,19 @@
     <!-- fdir1 = eje Z local (eje de la rueda, NO rota al girar) -> mu1 baja (rodillos pasivos) -->
     <!-- Dirección perpendicular (tracción de la banda de rodadura) -> mu2 alta -->
     <gazebo reference="rueda_link">
-      <mu1>0.03</mu1>
+      <mu1>0.02</mu1>
       <mu2>0.6</mu2>
       <fdir1>0 0 1</fdir1>
     </gazebo>
 
     <gazebo reference="izquierda_link">
-      <mu1>0.03</mu1>
+      <mu1>0.02</mu1>
       <mu2>0.6</mu2>
       <fdir1>0 0 1</fdir1>
     </gazebo>
 
     <gazebo reference="derecha_link">
-      <mu1>0.03</mu1>
+      <mu1>0.02</mu1>
       <mu2>0.6</mu2>
       <fdir1>0 0 1</fdir1>
     </gazebo>

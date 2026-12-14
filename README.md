@@ -1,7 +1,7 @@
 # TFG - Diseño y modelado del robot omnidireccional Robotino 4 para simulación en Gazebo
 
 ## Descripción del Proyecto
-Diseño en SolidWorks del **Robotino 4**, un robot móvil omnidireccional de tres ruedas dispuestas a 120° ($r = 0{,}060\text{ m}$, $L = 0{,}1755\text{ m}$), con el objetivo de desarrollar una simulación física realista en **ROS 2 Jazzy** y **Gazebo Harmonic**. El proyecto abarca el modelado CAD e inercial, la optimización de colisiones, la parametrización de la fricción anisotrópica de las ruedas omnidireccionales ($\mu_1 = 0{,}03$, $\mu_2 = 0{,}6$), el control de velocidad mediante `ros2_control`, la implementación de la cinemática inversa y directa (odometría), la teleoperación holonómica y la validación experimental mediante trayectorias repetibles y comparativa gráfica frente al *ground truth* de Gazebo.
+Diseño en SolidWorks del **Robotino 4**, un robot móvil omnidireccional de tres ruedas dispuestas a 120° ($r = 0{,}060\text{ m}$, $L = 0{,}1755\text{ m}$), con el objetivo de desarrollar una simulación física realista en **ROS 2 Jazzy** y **Gazebo Harmonic**. El proyecto abarca el modelado CAD e inercial, la optimización de colisiones, la parametrización de la fricción anisotrópica de las ruedas omnidireccionales ($\mu_1 = 0{,}02$, $\mu_2 = 0{,}6$), el control de velocidad mediante `ros2_control`, la implementación de la cinemática inversa y directa (odometría), la teleoperación holonómica y la validación experimental mediante trayectorias repetibles y comparativa gráfica frente al *ground truth* de Gazebo.
 
 ## Estructura y Función de los Paquetes
 El espacio de trabajo (`~/Desktop/TFG`) está dividido en tres paquetes de ROS 2 para mantener el código organizado y modular:

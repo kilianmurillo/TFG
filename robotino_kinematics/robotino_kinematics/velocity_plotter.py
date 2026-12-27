@@ -43,7 +43,7 @@ class VelocityPlotterNode(Node):
         self.local_odom_data = [[], [], []]  # Calculada (/odom)
         self.current_cmd_vel = [0.0, 0.0, 0.0]
 
-        # --- Datos Gráfico 3: Coordenadas globales (X, Y, theta en grados) ---
+        # --- Datos Gráficos 3 y 4: Coordenadas globales (X, Y, theta en grados) ---
         # Solo graba mientras /trajectory_active == True (sin ventana deslizante)
         self.recording_pose = False
         self.pose_start_sim_time = None
@@ -82,7 +82,7 @@ class VelocityPlotterNode(Node):
 
         self.get_logger().info(
             f"Nodo de visualización inicializado (ground truth en '{gt_topic}'). "
-            "Gráfico 3 esperando señal en /trajectory_active..."
+            "Gráficos 3 y 4 esperando señal en /trajectory_active..."
         )
 
     @staticmethod
@@ -130,7 +130,7 @@ class VelocityPlotterNode(Node):
     def trajectory_active_callback(self, msg):
         with self.lock:
             if msg.data and not self.recording_pose:
-                # Reinicia el Gráfico 3 al comenzar una nueva trayectoria
+                # Reinicia los Gráficos 3 y 4 al comenzar una nueva trayectoria
                 self.odom_pose_time.clear()
                 self.gt_pose_time.clear()
                 for i in range(3):
@@ -139,12 +139,12 @@ class VelocityPlotterNode(Node):
                 self.pose_start_sim_time = None
                 self.recording_pose = True
                 self.pose_dirty = True
-                self.get_logger().info("Gráfico 3: iniciando grabación de trayectoria.")
+                self.get_logger().info("Gráficos 3 y 4: iniciando grabación de trayectoria.")
             elif not msg.data and self.recording_pose:
                 self.recording_pose = False
                 self.pose_dirty = True
                 self.get_logger().info(
-                    "Gráfico 3: grabación detenida (trayectoria completa congelada)."
+                    "Gráficos 3 y 4: grabación detenida (trayectoria completa congelada)."
                 )
 
     def cmd_vel_callback(self, msg):
@@ -207,7 +207,7 @@ class VelocityPlotterNode(Node):
                     self.local_ref_data[i].pop(0)
                     self.local_odom_data[i].pop(0)
 
-            # --- Gráfico 3: Pose estimada (/odom) ---
+            # --- Gráficos 3 y 4: Pose estimada (/odom) ---
             # Mantiene el unwrap en radianes para no perder continuidad y guarda en grados
             self._last_odom_yaw_raw, self._odom_yaw_unwrapped = self._unwrap_angle(
                 raw_yaw_odom, self._last_odom_yaw_raw, self._odom_yaw_unwrapped
@@ -249,7 +249,7 @@ def main(args=None):
     ros_thread = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     ros_thread.start()
 
-    # Hilo principal para Matplotlib (3 ventanas independientes)
+    # Hilo principal para Matplotlib (4 ventanas independientes)
     plt.ion()
 
     # --- Ventana 1: Velocidades de las 3 ruedas ---
@@ -311,12 +311,51 @@ def main(args=None):
         ax3[i].grid(True)
     ax3[2].set_xlabel("Tiempo Trayectoria (s)")
 
+    # --- NUEVO (Gráfico 4): Ventana 4 - Trayectoria en el plano XY ---
+    fig4, ax4 = plt.subplots(figsize=(8.0, 7.0))
+    fig4.suptitle("Gráfico 4: Trayectoria en el Plano XY (Deseada vs Odometría vs Ground Truth)")
+
+    # Trayectoria deseada exacta de square_trajectory.py: (0,0)->(0.5,0)->(0.5,-1)->(0,-1)->(0,0)
+    ref_x = [0.0, 0.5, 0.5, 0.0, 0.0]
+    ref_y = [0.0, 0.0, -1.0, -1.0, 0.0]
+    ax4.plot(ref_x, ref_y, 'k:', linewidth=1.8, label='Trayectoria deseada')
+
+    # Flechas de sentido de avance sobre cada lado del rectángulo
+    flechas = [
+        ((0.18, 0.0), (0.32, 0.0)),
+        ((0.5, -0.40), (0.5, -0.60)),
+        ((0.32, -1.0), (0.18, -1.0)),
+        ((0.0, -0.60), (0.0, -0.40)),
+    ]
+    for p_ini, p_fin in flechas:
+        ax4.annotate(
+            '', xy=p_fin, xytext=p_ini,
+            arrowprops=dict(arrowstyle='->', color='#444444', lw=1.3)
+        )
+
+    # Curvas dinámicas y marcadores de inicio / fin (mismo estilo que Gráfico 3)
+    ax4.plot([0.0], [0.0], 'ko', markersize=6, zorder=5, label='Inicio (0, 0)')
+    line_xy_gt, = ax4.plot([], [], 'r--', linewidth=1.8, label='Ground Truth (Gazebo)')
+    line_xy_odom, = ax4.plot([], [], 'b-', linewidth=1.8, label='Odometría (/odom)')
+    end_xy_gt, = ax4.plot([], [], 'rx', markersize=8, markeredgewidth=2, zorder=6, label='Fin Ground Truth')
+    end_xy_odom, = ax4.plot([], [], 'bx', markersize=8, markeredgewidth=2, zorder=6, label='Fin Odometría')
+
+    ax4.set_aspect('equal', adjustable='box')
+    ax4.margins(0.15)
+    ax4.set_xlabel("Coordenada X (m)")
+    ax4.set_ylabel("Coordenada Y (m)")
+    ax4.grid(True, linestyle=':', alpha=0.7)
+    ax4.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0), borderaxespad=0.0)
+    fig4.tight_layout()
+
     try:
         while rclpy.ok():
             fig1_open = plt.fignum_exists(fig1.number)
             fig2_open = plt.fignum_exists(fig2.number)
             fig3_open = plt.fignum_exists(fig3.number)
-            if not fig1_open and not fig2_open and not fig3_open:
+            # --- NUEVO (Gráfico 4): comprobar estado de la ventana 4 ---
+            fig4_open = plt.fignum_exists(fig4.number)
+            if not fig1_open and not fig2_open and not fig3_open and not fig4_open:
                 break
 
             with node.lock:
@@ -364,6 +403,28 @@ def main(args=None):
                     fig3.canvas.draw()
                 # Mantiene la ventana interactiva (zoom/guardar) aunque esté congelada
                 fig3.canvas.flush_events()
+
+            # --- NUEVO (Gráfico 4): actualizar trayectoria en el plano XY ---
+            if fig4_open:
+                if pose_needs_update:
+                    line_xy_gt.set_data(p_gt[0], p_gt[1])
+                    line_xy_odom.set_data(p_odom[0], p_odom[1])
+
+                    if p_gt[0]:
+                        end_xy_gt.set_data([p_gt[0][-1]], [p_gt[1][-1]])
+                    else:
+                        end_xy_gt.set_data([], [])
+
+                    if p_odom[0]:
+                        end_xy_odom.set_data([p_odom[0][-1]], [p_odom[1][-1]])
+                    else:
+                        end_xy_odom.set_data([], [])
+
+                    ax4.relim()
+                    ax4.autoscale_view()
+                    fig4.canvas.draw()
+                # Mantiene la ventana interactiva (zoom/guardar) aunque esté congelada
+                fig4.canvas.flush_events()
 
             time.sleep(0.05)
     except KeyboardInterrupt:

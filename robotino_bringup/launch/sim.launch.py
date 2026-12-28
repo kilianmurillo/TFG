@@ -27,7 +27,7 @@ def generate_launch_description():
         value_type=str
     )
 
-    # 3. Publicador de estado cinemático (TF) y visualizador RViz2
+    # 3. Publicador de estado cinemático (TF), enlace estático del LiDAR y RViz2
     rsp = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
@@ -36,6 +36,20 @@ def generate_launch_description():
             'robot_description': robot_description,
             'use_sim_time': True
         }],
+        output='screen'
+    )
+
+    lidar_tf = Node(
+        package='tf2_ros',
+        executable='static_transform_publisher',
+        name='lidar_frame_tf',
+        arguments=[
+            '--x', '0', '--y', '0', '--z', '0',
+            '--roll', '0', '--pitch', '0', '--yaw', '0',
+            '--frame-id', 'LIDAR_Link',
+            '--child-frame-id', 'my_robot/base_footprint/lidar'
+        ],
+        parameters=[{'use_sim_time': True}],
         output='screen'
     )
 
@@ -68,13 +82,16 @@ def generate_launch_description():
         output='screen'
     )
 
-    # 5. Puente Gazebo -> ROS 2 (reloj simulado y ground truth de odometría)
+    # 5. Puente Gazebo -> ROS 2 (reloj, ground truth, LiDAR y cámara)
     bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
         arguments=[
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
             '/model/my_robot/odometry@nav_msgs/msg/Odometry[gz.msgs.Odometry',
+            '/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
+            '/camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image',
+            '/camera/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo',
         ],
         remappings=[
             ('/model/my_robot/odometry', '/ground_truth'),
@@ -110,6 +127,7 @@ def generate_launch_description():
         gazebo,
         bridge,
         rsp,
+        lidar_tf,
         spawn_robot,
         joint_state_broadcaster_spawner,
         wheel_velocity_controller_spawner,

@@ -4,7 +4,6 @@
     <!-- Definición de las interfaces de hardware para ros2_control -->
     <ros2_control name="RobotinoDescriptionHardwareInterface" type="system">
         <hardware>
-            <!-- Plugin de hardware para Gazebo Harmonic (gz-sim) -->
             <plugin>gz_ros2_control/GazeboSimSystem</plugin>
         </hardware>
 
@@ -27,33 +26,30 @@
         </joint>
     </ros2_control>
 
-    <!-- Plugin de Gazebo Harmonic para cargar el sistema de ros2_control -->
+    <!-- Plugin de Gazebo Harmonic para cargar ros2_control -->
     <gazebo>
         <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-            <!-- Ruta al archivo YAML con la configuración de los controladores -->
             <parameters>$(find robotino_bringup)/config/robotino_controllers.yaml</parameters>
         </plugin>
     </gazebo>
 
-    <!-- Propiedades de fricción para las ruedas omnidireccionales en Gazebo -->
-    <!-- fdir1 = eje Z local (eje de la rueda, NO rota al girar) -> mu1 baja (rodillos pasivos) -->
-    <!-- Dirección perpendicular (tracción de la banda de rodadura) -> mu2 alta -->
+    <!-- Propiedades de fricción anisotrópica para las ruedas omnidireccionales -->
     <gazebo reference="rueda_link">
-      <mu1>0.02</mu1>
-      <mu2>0.6</mu2>
-      <fdir1>0 0 1</fdir1>
+        <mu1>0.03</mu1>
+        <mu2>0.6</mu2>
+        <fdir1>0 0 1</fdir1>
     </gazebo>
 
     <gazebo reference="izquierda_link">
-      <mu1>0.02</mu1>
-      <mu2>0.6</mu2>
-      <fdir1>0 0 1</fdir1>
+        <mu1>0.03</mu1>
+        <mu2>0.6</mu2>
+        <fdir1>0 0 1</fdir1>
     </gazebo>
 
     <gazebo reference="derecha_link">
-      <mu1>0.02</mu1>
-      <mu2>0.6</mu2>
-      <fdir1>0 0 1</fdir1>
+        <mu1>0.03</mu1>
+        <mu2>0.6</mu2>
+        <fdir1>0 0 1</fdir1>
     </gazebo>
 
     <!-- Plugin de Gazebo Harmonic para publicar la pose real (ground truth) -->
@@ -66,6 +62,63 @@
             <odom_topic>/model/my_robot/odometry</odom_topic>
             <dimensions>2</dimensions>
         </plugin>
+    </gazebo>
+
+    <!-- Motor de sensores de Gazebo Harmonic -->
+    <gazebo>
+        <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+            <render_engine>ogre2</render_engine>
+        </plugin>
+    </gazebo>
+
+    <!-- Sensor LiDAR 2D (Hokuyo URG-04LX: 240°, min 0.25 m para evitar el mástil, max 4 m) -->
+    <gazebo reference="LIDAR_Link">
+        <sensor name="lidar" type="gpu_lidar">
+            <pose>0 0 0 0 0 0</pose>
+            <topic>/scan</topic>
+            <update_rate>10</update_rate>
+            <lidar>
+                <scan>
+                    <horizontal>
+                        <samples>360</samples>
+                        <resolution>1</resolution>
+                        <min_angle>-2.0944</min_angle>
+                        <max_angle>2.0944</max_angle>
+                    </horizontal>
+                </scan>
+                <range>
+                    <min>0.25</min>
+                    <max>4.0</max>
+                </range>
+            </lidar>
+            <always_on>1</always_on>
+            <visualize>true</visualize>
+        </sensor>
+    </gazebo>
+
+    <!-- Sensor Cámara RGB (Intel RealSense D435) -->
+    <gazebo reference="Camara_Link">
+        <sensor name="camera" type="camera">
+            <pose>0 0 0 0 0 0</pose>
+            <topic>/camera/image_raw</topic>
+            <update_rate>15</update_rate>
+            <gz_frame_id>Camara_Link</gz_frame_id>
+            <camera>
+                <camera_info_topic>/camera/camera_info</camera_info_topic>
+                <horizontal_fov>1.21</horizontal_fov>
+                <image>
+                    <width>640</width>
+                    <height>480</height>
+                    <format>R8G8B8</format>
+                </image>
+                <clip>
+                    <near>0.1</near>
+                    <far>15.0</far>
+                </clip>
+            </camera>
+            <always_on>1</always_on>
+            <visualize>true</visualize>
+        </sensor>
     </gazebo>
 
 </robot>
